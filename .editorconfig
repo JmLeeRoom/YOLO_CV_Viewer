@@ -1,0 +1,11 @@
+# EditorConfig: 소스 인코딩·줄 ending 통일 (client_develop §4)
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cpp,h,hpp,c,md}]
+charset = utf-8

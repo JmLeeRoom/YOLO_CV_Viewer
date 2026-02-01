@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>AI_Server WebSocket 테스트</title>
+  <style>
+    body { font-family: sans-serif; margin: 20px; }
+    input { width: 300px; padding: 8px; margin-right: 8px; }
+    button { padding: 8px 16px; }
+    #log { margin-top: 16px; white-space: pre-wrap; background: #f5f5f5; padding: 12px; border-radius: 4px; max-height: 400px; overflow-y: auto; }
+    .ok { color: green; }
+    .err { color: red; }
+  </style>
+</head>
+<body>
+  <h1>AI_Server WebSocket 연결 테스트</h1>
+  <p><strong>Python 필요 없음.</strong> 이 HTML 파일만으로 테스트 가능합니다. (Python·ai_viewer는 선택 사항)</p>
+  <p><strong>주의:</strong> <code>ws://</code> 주소를 브라우저 <strong>주소창</strong>에 넣으면 <code>ERR_UNKNOWN_URL_SCHEME</code> 이 납니다. 이 페이지처럼 WebSocket <strong>클라이언트</strong>로만 접속하세요.</p>
+  <p><strong>연결 실패 시:</strong> 우분투에서 포트포워드(<code>LISTEN_ADDRESS=0.0.0.0 ./port-forward.sh</code>)가 떠 있는지, 방화벽(9002 허용), Windows·우분투가 같은 LAN인지 확인하세요. 아래 WINDOWS_ACCESS.txt 체크리스트 참고.</p>
+  <p>
+    <input type="text" id="url" value="ws://172.30.1.81:9002" placeholder="ws://우분투IP:9002">
+    <button id="btn">연결</button>
+  </p>
+  <div id="log"></div>
+
+  <script>
+    const logEl = document.getElementById('log');
+    const urlEl = document.getElementById('url');
+    const btn = document.getElementById('btn');
+
+    function log(msg, isErr) {
+      const p = document.createElement('div');
+      p.className = isErr ? 'err' : 'ok';
+      p.textContent = new Date().toLocaleTimeString() + ' ' + msg;
+      logEl.appendChild(p);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    btn.addEventListener('click', () => {
+      const url = urlEl.value.trim();
+      if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
+        log('URL은 ws:// 또는 wss:// 로 시작해야 합니다.', true);
+        return;
+      }
+      log('연결 시도: ' + url);
+      btn.disabled = true;
+      try {
+        const ws = new WebSocket(url);
+        ws.onopen = () => {
+          log('연결됨 (Connected).');
+        };
+        ws.onmessage = (e) => {
+          log('수신: ' + (e.data.length > 200 ? e.data.slice(0, 200) + '...' : e.data));
+        };
+        ws.onerror = (e) => {
+          log('에러 (브라우저 콘솔 확인).', true);
+        };
+        ws.onclose = (e) => {
+          log('연결 종료 code=' + e.code + ' reason=' + e.reason);
+          btn.disabled = false;
+        };
+      } catch (err) {
+        log('예외: ' + err.message, true);
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

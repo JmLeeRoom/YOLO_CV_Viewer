@@ -1,0 +1,63 @@
+﻿# ---- Project docs (exclude) ----
+/Document/
+
+# ---- IDE / Editor ----
+/.idea/
+/.vscode/
+/.vs/
+
+# ---- CMake / Build ----
+/build/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/CMakeUserPresets.json
+/*.ninja
+/.ninja_*
+/build.ninja
+/compile_commands.json
+
+# ---- Qt / Autogen ----
+/*_autogen/
+
+# ---- Binaries / Objects ----
+*.exe
+*.dll
+*.pdb
+*.obj
+*.o
+*.a
+*.lib
+*.so
+*.dylib
+*.dSYM
+*.app
+
+# ---- Logs / Temp ----
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+
+# ---- ML / Model artifacts ----
+*.onnx
+*.engine
+*.plan
+*.pt
+*.pth
+*.weights
+*.trt
+
+# ---- Media (large assets) ----
+*.mp4
+*.avi
+*.mkv
+*.mov
+
+# ---- Misc ----
+/nul
