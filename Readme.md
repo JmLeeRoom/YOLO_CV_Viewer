@@ -122,5 +122,11 @@
 
 ![poster](./images/RTSP_video.png)
 
+- 서버 연결
 
+![poster](./images/server_connection.png)
+
+- UI에서 서버 연결
+
+![poster](./images/server_connection_ui.png)
 

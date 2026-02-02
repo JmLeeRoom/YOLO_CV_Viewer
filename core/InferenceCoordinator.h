@@ -66,6 +66,8 @@ signals:
     void needRemoteRequestFailed(int frameId, const QString& error);
     /// Local 더미 추론 시작 시 (MainWindow가 로그 "추론 요청 (더미)" 출력용)
     void localDummyRequested();
+    /// Local 추론 성공 시 (MainWindow가 로그 "로컬 추론 완료: N개" 출력용)
+    void localInferenceSucceeded(int detectionCount);
     /// Local 엔진 모델 로드/추론 에러 (MainWindow가 로그 출력)
     void needLocalError(const QString& message);
     /// 로컬 모델 로드 결과 (MainWindow가 로그 출력)

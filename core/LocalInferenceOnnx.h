@@ -19,11 +19,13 @@ public:
     bool isLoaded() const override { return m_loaded; }
     void inferAsync(const QImage& image) override;
 
+private slots:
+    void emitInferenceFinished(const QVector<AIViewer::BoundingBox>& boxes);
+    void emitInferenceError(const QString& message);
+
 private:
     QString resolveModelPath(const QString& modelPathOrId) const;
     QVector<AIViewer::BoundingBox> runInferenceSync(const QImage& image);
-    void emitInferenceFinished(const QVector<AIViewer::BoundingBox>& boxes);
-    void emitInferenceError(const QString& message);
 
     class Impl;  // ONNX Runtime 타입 숨김 (헤더에 Ort 포함 최소화)
     Impl* m_impl = nullptr;

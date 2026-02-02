@@ -107,6 +107,8 @@ private:
     QVector<AIViewer::Detection> getFilteredDetections() const;  // score/class/max/showOnlySelected → ResultsTable
     void log(AIViewer::LogLevel level, const QString& message);
     bool isLiveLikeSource() const;
+    /// Sync Fix: needDetectionsForFrame 시 DetectionStore 반영 여부. Live=항상 true, non-live=frameId==currentFrame()일 때만.
+    bool shouldApplyRemoteDetectionsNow(int frameId) const;
 
     void sendSetConfigToServer();  // Server.md set_config: model, device 등
     void sendGetCapabilitiesToServer();  // Upgrade.md A-2: 연결 직후 get_capabilities 전송

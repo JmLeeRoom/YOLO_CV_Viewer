@@ -4,8 +4,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDebug>
 #include <QMetaObject>
 #include <QtConcurrent>
+#include <QFuture>
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -20,22 +22,31 @@ constexpr int InputHeight = 640;
 constexpr int InputChannels = 3;
 constexpr double ConfidenceThreshold = 0.25;
 constexpr int MaxDetections = 100;
+
+// COCO 80클래스명 — FilterOverlayPanel 기본 목록과 맞추어 로컬 추론 결과가 클래스 필터를 통과하도록 함
+const char* const cocoClassNames[80] = {
+    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",
+    "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+    "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee",
+    "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket",
+    "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich",
+    "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch", "potted plant",
+    "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard", "cell phone",
+    "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear",
+    "hair drier", "toothbrush"
+};
+constexpr int cocoNumClasses = 80;
 } // namespace
 
 #if HAVE_ONNXRUNTIME
 struct LocalInferenceOnnx::Impl {
-    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "ai_viewer"};
-    Ort::SessionOptions sessionOptions;
+    // Ort::Env 지연 생성: MinGW + MSVC DLL 조합 시 생성자에서 초기화하면 0xC0000005 크래시 가능
+    std::unique_ptr<Ort::Env> env;
     std::unique_ptr<Ort::Session> session;
     std::vector<std::string> inputNames;
     std::vector<std::string> outputNames;
     std::vector<const char*> inputNamesC;
     std::vector<const char*> outputNamesC;
-
-    Impl() {
-        sessionOptions.SetIntraOpNumThreads(1);
-        sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
-    }
 };
 #else
 struct LocalInferenceOnnx::Impl {};
@@ -63,6 +74,7 @@ QString LocalInferenceOnnx::resolveModelPath(const QString&) const {
     return QString();
 }
 bool LocalInferenceOnnx::loadModel(const QString&) {
+    qWarning("LocalInferenceOnnx: ONNX Runtime not available (HAVE_ONNXRUNTIME=0). Ensure ONNXRUNTIME_ROOT has include/, lib/, bin/ (or add lib/ and bin/ from prebuilt zip), then reconfigure and rebuild.");
     return false;
 }
 QVector<AIViewer::BoundingBox> LocalInferenceOnnx::runInferenceSync(const QImage&) {
@@ -75,7 +87,7 @@ void LocalInferenceOnnx::emitInferenceError(const QString& message) {
     emit inferenceError(message);
 }
 void LocalInferenceOnnx::inferAsync(const QImage&) {
-    emit inferenceError(QStringLiteral("ONNX Runtime not available. Set ONNXRUNTIME_ROOT and rebuild."));
+    emit inferenceError(QStringLiteral("ONNX Runtime not available. Add lib/ and bin/ to ONNXRUNTIME_ROOT, reconfigure and rebuild."));
 }
 #else
 QString LocalInferenceOnnx::resolveModelPath(const QString& modelPathOrId) const {
@@ -83,9 +95,11 @@ QString LocalInferenceOnnx::resolveModelPath(const QString& modelPathOrId) const
     if (id == QStringLiteral("tiny") || id == QStringLiteral("yolo-tiny")) {
         QStringList candidates;
         QString appDir = QCoreApplication::applicationDirPath();
+        // 프로젝트 resources/models (exe가 cmake-build-debug 또는 cmake-build-debug/Debug 등에 있을 때 모두 검사)
+        candidates << appDir + QStringLiteral("/../resources/models/tiny.onnx");
+        candidates << appDir + QStringLiteral("/../../resources/models/tiny.onnx");
         candidates << appDir + QStringLiteral("/models/tiny.onnx");
         candidates << appDir + QStringLiteral("/../models/tiny.onnx");
-        candidates << appDir + QStringLiteral("/../resources/models/tiny.onnx");
         candidates << QStringLiteral(":/models/tiny.onnx");
         for (const QString& p : candidates) {
             if (p.startsWith(QStringLiteral(":/"))) {
@@ -95,7 +109,7 @@ QString LocalInferenceOnnx::resolveModelPath(const QString& modelPathOrId) const
                 return QDir::cleanPath(p);
             }
         }
-        return candidates.first();
+        return QDir::cleanPath(candidates.first());
     }
     return QDir::cleanPath(modelPathOrId);
 }
@@ -112,10 +126,16 @@ bool LocalInferenceOnnx::loadModel(const QString& modelPathOrId) {
 
     QString path = resolveModelPath(modelPathOrId);
     if (!path.startsWith(QStringLiteral(":/")) && !QFileInfo::exists(path)) {
+        qWarning("LocalInferenceOnnx: model file not found. Resolved path: %s (applicationDirPath: %s)",
+                 qPrintable(QDir::toNativeSeparators(path)),
+                 qPrintable(QDir::toNativeSeparators(QCoreApplication::applicationDirPath())));
         return false;
     }
 
     try {
+        if (!m_impl->env) {
+            m_impl->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "ai_viewer");
+        }
         Ort::SessionOptions opts;
         opts.SetIntraOpNumThreads(1);
         opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
@@ -127,7 +147,7 @@ bool LocalInferenceOnnx::loadModel(const QString& modelPathOrId) {
             QByteArray modelBytes = f.readAll();
             f.close();
             m_impl->session = std::make_unique<Ort::Session>(
-                m_impl->env,
+                *m_impl->env,
                 modelBytes.constData(),
                 static_cast<size_t>(modelBytes.size()),
                 opts
@@ -136,38 +156,36 @@ bool LocalInferenceOnnx::loadModel(const QString& modelPathOrId) {
 #if defined(_WIN32) && defined(UNICODE)
             std::wstring wpath = path.toStdWString();
             m_impl->session = std::make_unique<Ort::Session>(
-                m_impl->env,
+                *m_impl->env,
                 wpath.c_str(),
                 opts
             );
 #else
             m_impl->session = std::make_unique<Ort::Session>(
-                m_impl->env,
+                *m_impl->env,
                 path.toStdString().c_str(),
                 opts
             );
 #endif
         }
 
-        Ort::AllocatorWithDefaultOptions allocator;
-        size_t numInputs = m_impl->session->GetInputCount();
-        for (size_t i = 0; i < numInputs; ++i) {
-            const char* name = m_impl->session->GetInputName(i, allocator);
-            m_impl->inputNames.push_back(name ? name : "");
+        std::vector<std::string> inputNamesVec = m_impl->session->GetInputNames();
+        for (const auto& name : inputNamesVec) {
+            m_impl->inputNames.push_back(name);
             m_impl->inputNamesC.push_back(m_impl->inputNames.back().c_str());
         }
-        size_t numOutputs = m_impl->session->GetOutputCount();
-        for (size_t i = 0; i < numOutputs; ++i) {
-            const char* name = m_impl->session->GetOutputName(i, allocator);
-            m_impl->outputNames.push_back(name ? name : "");
+        std::vector<std::string> outputNamesVec = m_impl->session->GetOutputNames();
+        for (const auto& name : outputNamesVec) {
+            m_impl->outputNames.push_back(name);
             m_impl->outputNamesC.push_back(m_impl->outputNames.back().c_str());
         }
 
         m_modelPath = path;
         m_loaded = true;
         return true;
-    } catch (const Ort::Exception&) {
+    } catch (const Ort::Exception& e) {
         m_loaded = false;
+        qWarning("LocalInferenceOnnx: ONNX session load failed: %s", e.what());
         return false;
     }
 }
@@ -181,7 +199,7 @@ static void imageToInputTensor(const QImage& image, std::vector<float>& outData)
     for (int y = 0; y < InputHeight; ++y) {
         const uchar* row = scaled.constScanLine(y);
         for (int x = 0; x < InputWidth; ++x) {
-            int base = (x + y * InputWidth) * 3;
+            int base = x * 3;  // row가 이미 y행 시작이므로 행 오프셋은 x만 사용
             float r = row[base + 0] / 255.f;
             float g = row[base + 1] / 255.f;
             float b = row[base + 2] / 255.f;
@@ -244,7 +262,10 @@ static QVector<AIViewer::BoundingBox> parseYoloOutput(
         h = std::max(0.f, std::min(1.f, h));
         AIViewer::BoundingBox box;
         box.rect = QRectF(static_cast<qreal>(x), static_cast<qreal>(y), static_cast<qreal>(w), static_cast<qreal>(h));
-        box.className = QStringLiteral("class_%1").arg(bestClass);
+        if (bestClass >= 0 && bestClass < cocoNumClasses)
+            box.className = QString::fromUtf8(cocoClassNames[bestClass]);
+        else
+            box.className = QStringLiteral("class_%1").arg(bestClass);
         box.score = static_cast<double>(bestScore);
         box.trackId = -1;
         box.color = QColor();
@@ -322,7 +343,7 @@ void LocalInferenceOnnx::inferAsync(const QImage& image) {
         return;
     }
 
-    QtConcurrent::run([this, image]() {
+    QFuture<void> future = QtConcurrent::run([this, image]() {
         try {
             QVector<AIViewer::BoundingBox> boxes = runInferenceSync(image);
             QMetaObject::invokeMethod(
@@ -348,5 +369,6 @@ void LocalInferenceOnnx::inferAsync(const QImage& image) {
             );
         }
     });
+    Q_UNUSED(future);
 }
 #endif

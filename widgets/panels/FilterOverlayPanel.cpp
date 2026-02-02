@@ -35,7 +35,7 @@ void FilterOverlayPanel::setupUi() {
     auto* scoreLayout = new QHBoxLayout();
     m_scoreSlider = new QSlider(Qt::Horizontal, this);
     m_scoreSlider->setRange(0, 100);
-    m_scoreSlider->setValue(25);  // 0.25 default
+    m_scoreSlider->setValue(0);  // C-ISSUE-3: 기본 0으로 해서 서버 점수 스키마가 달라도 박스가 안 걸러지게
     connect(m_scoreSlider, &QSlider::valueChanged,
             this, &FilterOverlayPanel::onScoreSliderChanged);
     scoreLayout->addWidget(m_scoreSlider, 1);
@@ -44,7 +44,7 @@ void FilterOverlayPanel::setupUi() {
     m_scoreSpin->setRange(0.0, 1.0);
     m_scoreSpin->setSingleStep(0.05);
     m_scoreSpin->setDecimals(2);
-    m_scoreSpin->setValue(0.25);
+    m_scoreSpin->setValue(0.0);
     connect(m_scoreSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this, &FilterOverlayPanel::onScoreSpinChanged);
     scoreLayout->addWidget(m_scoreSpin);
@@ -145,11 +145,17 @@ void FilterOverlayPanel::setupUi() {
     colorLayout->addWidget(m_colorPolicyCombo, 1);
     mainLayout->addLayout(colorLayout);
 
-    // 기본 COCO 클래스 추가
+    // 기본 COCO 80클래스 — 로컬 추론(class_0→person 등)과 필터 목록 일치
     QStringList defaultClasses = {
-        "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck",
-        "boat", "traffic light", "fire hydrant", "stop sign", "parking meter", "bench",
-        "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"
+        "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",
+        "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+        "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee",
+        "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket",
+        "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich",
+        "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch", "potted plant",
+        "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard", "cell phone",
+        "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear",
+        "hair drier", "toothbrush"
     };
     setAvailableClasses(defaultClasses);
 }

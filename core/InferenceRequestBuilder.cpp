@@ -16,5 +16,6 @@ RemoteInferenceClient::RequestOptions InferenceRequestBuilder::build(const Reque
     opts.sendMode = params.sendMode;
     opts.confThres = params.confThres;
     opts.maxDet = params.maxDet;
+    opts.classFilter = params.classFilter;
     return opts;
 }

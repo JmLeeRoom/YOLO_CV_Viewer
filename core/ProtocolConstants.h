@@ -40,6 +40,11 @@ inline const QString Detections = QStringLiteral("detections");
 inline const QString Bbox = QStringLiteral("bbox");
 inline const QString ClassName = QStringLiteral("class_name");
 inline const QString Conf = QStringLiteral("conf");
+/// C-ISSUE-2: 서버 스키마 변형 지원 (score, confidence, class 등)
+inline const QString Score = QStringLiteral("score");
+inline const QString Confidence = QStringLiteral("confidence");
+inline const QString Prob = QStringLiteral("prob");
+inline const QString Class = QStringLiteral("class");
 inline const QString TrackId = QStringLiteral("track_id");
 inline const QString LatencyMs = QStringLiteral("latency_ms");
 inline const QString QueueDepth = QStringLiteral("queue_depth");
@@ -71,5 +76,7 @@ inline const QString Model = QStringLiteral("model");
 inline const QString Device = QStringLiteral("device");
 inline const QString SourceType = QStringLiteral("source_type");
 inline const QString SendMode = QStringLiteral("send_mode");
+/// 선택 시 해당 클래스만 검출 요청 (서버 미지원 시 무시됨)
+inline const QString ClassFilter = QStringLiteral("class_filter");
 
 } // namespace ProtocolConstants

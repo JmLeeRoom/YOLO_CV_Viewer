@@ -5,6 +5,7 @@
 #include <QString>
 #include <QByteArray>
 #include <QQueue>
+#include <QStringList>
 
 class TransportClient;
 template<typename T> class QFutureWatcher;
@@ -47,6 +48,7 @@ public:
         QString sendMode;      // "current" | "stream"
         double confThres = 0.25;
         int maxDet = 100;
+        QStringList classFilter;  // 비어 있으면 전체, 있으면 해당 클래스만 요청 (서버 미지원 시 무시)
     };
 
     explicit RemoteInferenceClient(QObject* parent = nullptr);

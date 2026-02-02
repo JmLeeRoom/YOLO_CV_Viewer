@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QString>
+#include <QStringList>
 #include "RemoteInferenceClient.h"
 
 /**
@@ -22,6 +23,7 @@ public:
         QString sendMode;     // "current" | "stream"
         double confThres = 0.25;
         int maxDet = 100;
+        QStringList classFilter;  // 비어 있으면 전체, 서버로 class_filter 로 전달
     };
 
     /// RequestParams → RequestOptions 변환 (resizeIndex → resizeWidth 매핑 등)

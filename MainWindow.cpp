@@ -392,10 +392,11 @@ void MainWindow::connectSignals() {
             if (!devices.isEmpty()) m_rightDock->inferencePanel()->setAvailableDevices(devices);
         }
     });
-    // F-1: Remote result → FrameDetectionStore 저장, 현재 프레임이면 DetectionStore 갱신
+    // F-1 + Sync Fix: Remote result → FrameDetectionStore 저장. DetectionStore 반영은 shouldApplyRemoteDetectionsNow로 제어.
+    // Live: 항상 최신 결과 표시. Non-live: frameId == currentFrame()일 때만 반영해 이전 프레임 박스가 섞이지 않게 함.
     connect(m_inferenceCoordinator, &InferenceCoordinator::needDetectionsForFrame, this, [this](int frameId, const QVector<AIViewer::BoundingBox>& boxes) {
         if (m_frameDetectionStore) m_frameDetectionStore->setDetections(frameId, boxes);
-        if (m_detectionStore && m_playbackBar && m_playbackBar->currentFrame() == frameId)
+        if (m_detectionStore && shouldApplyRemoteDetectionsNow(frameId))
             m_detectionStore->setBoxes(boxes);
     });
     // Local/더미 result → FrameDetectionStore에 현재 프레임으로 저장 후 DetectionStore 갱신
@@ -424,7 +425,19 @@ void MainWindow::connectSignals() {
         log(AIViewer::LogLevel::Error, tr("서버 오류: %1 - %2 (frame_id=%3)").arg(code).arg(message).arg(frameId));
     });
     connect(m_inferenceCoordinator, &InferenceCoordinator::localDummyRequested, this, [this]() {
-        log(AIViewer::LogLevel::Info, tr("추론 요청 (더미)"));
+        const bool isLocal = m_rightDock && m_rightDock->inferencePanel()
+                && m_rightDock->inferencePanel()->inferenceTarget() == AIViewer::InferenceTarget::Local;
+        if (isLocal) {
+            log(AIViewer::LogLevel::Info, tr("추론 요청 (더미 — 로컬 모델 미로드)"));
+            log(AIViewer::LogLevel::Warning,
+                tr("로컬이 선택되었으나 모델 미로드 → 더미 사용. ONNX Runtime 포함 빌드(ONNXRUNTIME_ROOT) 및 resources/models/tiny.onnx 경로 확인."));
+            if (m_inferenceCoordinator)
+                m_inferenceCoordinator->loadLocalModel(m_rightDock->inferencePanel()->localModelName());
+        }
+        // Remote 선택 시 연결 안 됨으로 더미 사용은 매 요청마다 로그하지 않음 (노이즈 감소)
+    });
+    connect(m_inferenceCoordinator, &InferenceCoordinator::localInferenceSucceeded, this, [this](int count) {
+        log(AIViewer::LogLevel::Info, tr("로컬 추론 완료: %1개").arg(count));
     });
     connect(m_inferenceCoordinator, &InferenceCoordinator::needLocalError, this, [this](const QString& message) {
         log(AIViewer::LogLevel::Warning, tr("로컬 추론: %1").arg(message));
@@ -433,12 +446,19 @@ void MainWindow::connectSignals() {
         if (success)
             log(AIViewer::LogLevel::Info, tr("로컬 모델 로드됨: %1").arg(modelName));
         else
-            log(AIViewer::LogLevel::Warning, tr("로컬 모델 로드 실패: %1 (ONNX Runtime 미설정 또는 파일 없음)").arg(modelName));
+            log(AIViewer::LogLevel::Warning,
+                tr("로컬 모델 로드 실패: %1 — ONNX Runtime 포함 빌드(ONNXRUNTIME_ROOT) 및 실행 파일 기준 resources/models/tiny.onnx 확인.").arg(modelName.isEmpty() ? QStringLiteral("Tiny") : modelName));
     });
     connect(m_rightDock->inferencePanel(), &InferencePanel::localModelChanged, this, [this](const QString&) {
         if (m_inferenceCoordinator) m_inferenceCoordinator->loadLocalModel(m_rightDock->inferencePanel()->localModelName());
     });
     connect(m_transport, &TransportClient::textMessageReceived, m_inferenceCoordinator, &InferenceCoordinator::onServerTextMessage);
+    // C-ISSUE-5: 바이너리로 온 JSON 결과도 처리 (서버가 binary로 result 전송 시)
+    connect(m_transport, &TransportClient::binaryMessageReceived, this, [this](const QByteArray& data) {
+        QString text = QString::fromUtf8(data);
+        if (text.trimmed().startsWith(QLatin1Char('{')))
+            m_inferenceCoordinator->onServerTextMessage(text);
+    });
     connect(m_rightDock->inferencePanel(), &InferencePanel::modeChanged, this, [this](AIViewer::InferenceMode mode) {
         log(AIViewer::LogLevel::Info, mode == AIViewer::InferenceMode::OnDemand ? tr("추론 모드: On-demand") : tr("추론 모드: Auto"));
         updateAutoInferenceControllerState();
@@ -521,9 +541,18 @@ void MainWindow::connectSignals() {
     m_playbackCoordinator->setPlaybackBar(m_playbackBar);
     m_playbackCoordinator->setViewport(m_viewport);
     m_playbackCoordinator->setStatsModel(m_statsModel);
+    // Sync Fix: 매 프레임 도착 시 박스를 해당 프레임 결과와 동기화. Non-live만 결과 없을 때 비움(깜빡임 방지).
     connect(m_playbackCoordinator, &PlaybackCoordinator::needFrameForInference, this, [this](int frameIndex, const QImage& image) {
         m_lastFrameForInference = image;
         m_lastFrameId = frameIndex;
+        if (m_frameDetectionStore && m_detectionStore) {
+            if (m_frameDetectionStore->hasDetections(frameIndex)) {
+                m_detectionStore->setBoxes(m_frameDetectionStore->getDetections(frameIndex));
+            } else if (!isLiveLikeSource()) {
+                m_detectionStore->setBoxes({});
+            }
+            // Live: 결과 없을 때는 clear 안 함(깜빡임 방지). strict sync 원하면 else에서 setBoxes({}) 추가.
+        }
     });
     connect(m_playbackCoordinator, &PlaybackCoordinator::needUpdateConnectionDependentUi, this, &MainWindow::updateConnectionDependentUi);
     connect(m_playbackCoordinator, &PlaybackCoordinator::needUpdatePlayPauseAction, this, &MainWindow::updatePlayPauseAction);
@@ -642,6 +671,9 @@ void MainWindow::sendInferenceRequestToServer() {
     if (m_rightDock && m_rightDock->filterPanel()) {
         params.confThres = m_rightDock->filterPanel()->scoreThreshold();
         params.maxDet = m_rightDock->filterPanel()->maxDetections();
+        QSet<QString> enabled = m_rightDock->filterPanel()->enabledClasses();
+        if (!enabled.isEmpty())
+            params.classFilter = QStringList(enabled.constBegin(), enabled.constEnd());
     }
     if (m_rightDock && m_rightDock->inferencePanel()) {
         params.model = m_rightDock->inferencePanel()->modelName();
@@ -813,6 +845,13 @@ bool MainWindow::isLiveLikeSource() const {
         return false;
     // 소스 타입만 기준: 로컬 파일은 duration이 0이어도(메타데이터 미수신/코덱 이슈) 라이브로 오판하지 않음
     return m_videoDecoder->isLiveStream();
+}
+
+bool MainWindow::shouldApplyRemoteDetectionsNow(int frameId) const {
+    if (!m_playbackBar) return true;  // 초기화 전 등: 적용 허용
+    if (isLiveLikeSource())
+        return true;  // Live: PlaybackBar가 0 고정이므로 항상 최신 결과 표시. strict sync는 9-4 버퍼링 필요.
+    return frameId == m_playbackBar->currentFrame();
 }
 
 void MainWindow::applyOverlaySettings() {

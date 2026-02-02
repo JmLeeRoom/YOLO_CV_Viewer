@@ -104,6 +104,7 @@ void InferenceCoordinator::requestInference(const QImage& frame) {
 void InferenceCoordinator::onLocalInferenceFinished(const QVector<AIViewer::BoundingBox>& boxes) {
     emit needProgress(100, 100);
     emit needPendingCount(0);
+    emit localInferenceSucceeded(boxes.size());
     emit needDetections(boxes);
 }
 

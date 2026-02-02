@@ -9,7 +9,24 @@ namespace {
 
 using namespace ProtocolConstants;
 
-ServerMessageParser::ParsedMessage parseOne(const QJsonObject& obj) {
+/// C-ISSUE-2: 서버 스키마 변형 — 점수 키 우선순위 conf > score > confidence > prob
+static double readScore(const QJsonObject& d) {
+    if (d.contains(Conf)) return d.value(Conf).toDouble(0.0);
+    if (d.contains(Score)) return d.value(Score).toDouble(0.0);
+    if (d.contains(Confidence)) return d.value(Confidence).toDouble(0.0);
+    if (d.contains(Prob)) return d.value(Prob).toDouble(0.0);
+    return 0.0;
+}
+
+/// C-ISSUE-2: 클래스명 키 우선순위 class_name > class (class_id는 숫자만 오면 문자열로 변환)
+static QString readClassName(const QJsonObject& d) {
+    if (d.contains(ClassName)) return d.value(ClassName).toString();
+    if (d.contains(Class)) return d.value(Class).toString();
+    if (d.contains(QStringLiteral("class_id"))) return QString::number(d.value(QStringLiteral("class_id")).toInt());
+    return QString();
+}
+
+ServerMessageParser::ParsedMessage parseOne(const QJsonObject& obj, const ServerMessageParser::ParseOptions& opts) {
     QString type = obj.value(Type).toString();
 
     if (type == Capabilities) {
@@ -33,17 +50,30 @@ ServerMessageParser::ParsedMessage parseOne(const QJsonObject& obj) {
             QJsonArray bbox = d.value(Bbox).toArray();
             if (bbox.size() != 4)
                 continue;
-            double cx = bbox.at(0).toDouble();
-            double cy = bbox.at(1).toDouble();
-            double w = bbox.at(2).toDouble();
-            double h = bbox.at(3).toDouble();
-            double x = cx - w / 2.0;
-            double y = cy - h / 2.0;
+            double x, y, w, h;
+            if (opts.bboxFormat == ServerMessageParser::BboxFormat::XyxyNormalized) {
+                double x1 = bbox.at(0).toDouble();
+                double y1 = bbox.at(1).toDouble();
+                double x2 = bbox.at(2).toDouble();
+                double y2 = bbox.at(3).toDouble();
+                x = x1;
+                y = y1;
+                w = x2 - x1;
+                h = y2 - y1;
+            } else {
+                double cx = bbox.at(0).toDouble();
+                double cy = bbox.at(1).toDouble();
+                w = bbox.at(2).toDouble();
+                h = bbox.at(3).toDouble();
+                x = cx - w / 2.0;
+                y = cy - h / 2.0;
+            }
+            int trackId = d.value(TrackId).toInt(-1);
             res.detections.append({
                 QRectF(x, y, w, h),
-                d.value(ClassName).toString(),
-                d.value(Conf).toDouble(0.0),
-                d.value(TrackId).toInt(-1),
+                readClassName(d),
+                readScore(d),
+                trackId,
                 QColor(),
                 false
             });
@@ -82,9 +112,13 @@ ServerMessageParser::ParsedMessage parseOne(const QJsonObject& obj) {
 } // namespace
 
 ServerMessageParser::ParsedMessage ServerMessageParser::parse(const QString& text) {
+    return parse(text, ParseOptions());
+}
+
+ServerMessageParser::ParsedMessage ServerMessageParser::parse(const QString& text, const ParseOptions& opts) {
     QJsonParseError err;
     QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject())
         return std::monostate{};
-    return parseOne(doc.object());
+    return parseOne(doc.object(), opts);
 }

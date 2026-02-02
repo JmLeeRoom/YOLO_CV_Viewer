@@ -9,10 +9,19 @@
 /**
  * 서버 → 클라이언트 텍스트(JSON) 메시지 파서.
  * Bemodule.md Phase 2: capabilities, result, progress, stats, error 파싱만 담당.
- * InferenceCoordinator가 parse() 결과를 받아 need* 시그널로 전달.
+ * C-ISSUE-2/4: 다중 키(conf/score/confidence, class_name/class), bbox 포맷(cxcywh/xyxy) 지원.
  */
 class ServerMessageParser {
 public:
+    /// C-ISSUE-4: bbox 해석 방식
+    enum class BboxFormat {
+        CxCyWh,         /// [cx, cy, w, h] (기본)
+        XyxyNormalized  /// [x1, y1, x2, y2] 정규화 [0,1]
+    };
+    struct ParseOptions {
+        BboxFormat bboxFormat = BboxFormat::CxCyWh;
+    };
+
     struct ParsedCapabilities {
         QStringList models;
         QStringList devices;
@@ -57,4 +66,6 @@ public:
 
     /// JSON 문자열 파싱. type 필드에 따라 해당 variant 보관 후 반환.
     static ParsedMessage parse(const QString& text);
+    /// opts로 bbox 포맷 등 지정 (기본은 parse(text)에서 ParseOptions() 사용)
+    static ParsedMessage parse(const QString& text, const ParseOptions& opts);
 };

@@ -4,6 +4,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QBuffer>
 #include <QDateTime>
 #include <QtEndian>
@@ -53,6 +54,12 @@ EncodeResult runEncode(RemoteInferenceClient::RequestOptions opts) {
         meta.insert(Device, opts.device);
     meta.insert(SourceType, opts.sourceType);
     meta.insert(SendMode, opts.sendMode);
+    if (!opts.classFilter.isEmpty()) {
+        QJsonArray arr;
+        for (const QString& c : opts.classFilter)
+            arr.append(c);
+        meta.insert(ProtocolConstants::ClassFilter, arr);
+    }
 
     out.metaUtf8 = QJsonDocument(meta).toJson(QJsonDocument::Compact);
     if (out.metaUtf8.size() > MaxMetaJsonBytes) {
